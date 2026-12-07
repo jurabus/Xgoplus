@@ -170,8 +170,8 @@
   "contact_address": "",
   "install_title": "Add XGo+ to your home screen",
   "install_text": "Open it like an app — one tap away, full screen.",
-  "install_ios_steps": "Tap the Share button (square with an arrow) in Safari\nScroll down and tap “Add to Home Screen”\nTap “Add” — XGo+ appears on your home screen",
-  "install_android_steps": "Tap the ⋮ menu at the top right of Chrome\nTap “Install app” or “Add to Home screen”\nTap “Install” — XGo+ appears on your home screen",
+  "install_ios_steps": "Tap the Share button below\nScroll down and tap “Add to Home Screen”\nTap “Add” — XGo+ appears on your home screen",
+  "install_android_steps": "Tap the ⋮ menu at the top right\nTap “Install app” or “Add to Home screen”\nTap “Install” — XGo+ appears on your home screen",
   "install_button": "Install app",
   "install_later": "Not now",
   "install_done": "Got it",
@@ -420,5 +420,15 @@
   "trial_cta_ar": "ابدأ التجربة المجانية",
   "trial_text_ar": "خد خصم واحد مجانًا عند أي شريك — من غير ما تدفع.",
   "trial_title_ar": "جرّب XGo+ ببلاش",
-  "trial_used_ar": "استخدمت التجربة المجانية. اشترك عشان تفضل توفّر."
+  "trial_used_ar": "استخدمت التجربة المجانية. اشترك عشان تفضل توفّر.",
+  "install_cta": "Install",
+  "install_added": "XGo+ was added to your home screen 🎉",
+  "install_ios26_steps": "Tap ••• at the bottom right\nTap Share\nTap “Add to Home Screen” (under View More if you don’t see it)\nKeep “Open as Web App” on and tap “Add”",
+  "install_ios_chrome_steps": "Tap the Share button at the top right\nTap “Add to Home Screen”\nTap “Add” — XGo+ appears on your home screen",
+  "install_inapp_title": "Open XGo+ in your browser to install",
+  "install_inapp_text": "Apps like Facebook and Instagram can’t add websites to your home screen.",
+  "install_inapp_ios_steps": "Tap ••• or the compass icon and choose “Open in Safari”\nThen tap Install again",
+  "install_inapp_android_steps": "Tap “Open in Chrome” below\nThen tap Install again",
+  "install_copy_link": "Copy link",
+  "install_open_chrome": "Open in Chrome"
 }

@@ -402,8 +402,8 @@ def main():
         shot(g, "10-guest-home", full=False)
         shot(g, "10b-guest-home-full")
         # share sheet from the footer
-        expect(g.locator(".footer .share-link")).to_be_visible()
-        g.click(".footer .share-link")
+        expect(g.locator(".footer .share-link:not(.install-link)")).to_be_visible()
+        g.click(".footer .share-link:not(.install-link)")
         expect(g.locator(".sheet .share-opt")).to_have_count(8)   # desktop UA: no Messenger/SMS; More apps shown (native share mocked)
         wa = g.locator(".share-opt[data-app=whatsapp]").get_attribute("href")
         assert wa.startswith("https://wa.me/?text=") and ("localhost" in wa or "127.0.0.1" in wa), wa
@@ -519,26 +519,58 @@ def main():
         g.goto(SITE + "/membership.html")
         shot(g, "13-guest-membership")
 
-        # ---------------- install popup ----------------
+        # ---------------- install button (no automatic popup) ----------------
         ios = phone_ctx(browser, "ios", install_popup=True, user_agent=IOS_UA).new_page()
-        ios.goto(SITE + "/"); ios.wait_for_selector(".install", timeout=8000)
+        ios.goto(SITE + "/"); ios.wait_for_timeout(3000)
+        expect(ios.locator(".install")).to_have_count(0)                       # no popup on its own
+        pill = ios.locator(".site-head .install-pill")
+        expect(pill).to_be_visible(); expect(pill).to_have_text("Install")
+        shot(ios, "15-install-button", full=False)
+        pill.click()
         expect(ios.locator(".install")).to_contain_text("Add to Home Screen")
-        shot(ios, "15-install-ios", full=False)
-        ios.click(".install >> text=Not now")
-        expect(ios.locator(".install")).to_have_count(0)
-        ios.reload(); ios.wait_for_timeout(3500)
-        expect(ios.locator(".install")).to_have_count(0)
+        expect(ios.locator(".install-arrow.bc")).to_be_visible()               # points at Safari's Share button
+        expect(ios.locator(".install-back.at-top")).to_have_count(1)
+        shot(ios, "15b-install-ios", full=False)
+        ios.click(".install >> text=Got it")
+        expect(ios.locator(".install")).to_have_count(0); expect(ios.locator(".install-arrow")).to_have_count(0)
+        ios26 = phone_ctx(browser, "ios26", install_popup=True, user_agent=IOS_UA.replace("OS 18_0", "OS 26_1").replace("Version/18.0", "Version/26.1")).new_page()
+        ios26.goto(SITE + "/"); ios26.click(".site-head .install-pill")
+        expect(ios26.locator(".install")).to_contain_text("Open as Web App")
+        expect(ios26.locator(".install-arrow.br")).to_be_visible()
+        shot(ios26, "15c-install-ios26", full=False)
         st_ctx = phone_ctx(browser, "ios-standalone", install_popup=True, user_agent=IOS_UA)
         st_ctx.add_init_script("Object.defineProperty(navigator, 'standalone', { get: () => true });")
-        st = st_ctx.new_page(); st.goto(SITE + "/"); st.wait_for_timeout(3500)
-        expect(st.locator(".install")).to_have_count(0)
+        st = st_ctx.new_page(); st.goto(SITE + "/"); st.wait_for_timeout(1500)
+        expect(st.locator(".install-pill:visible, .install-link:visible")).to_have_count(0)
         pwa = phone_ctx(browser, "android-pwa", install_popup=True, android=True).new_page()
-        pwa.goto(SITE + "/index.html?source=pwa"); pwa.wait_for_timeout(3500)
-        expect(pwa.locator(".install")).to_have_count(0)
-        andp = phone_ctx(browser, "android", install_popup=True, android=True).new_page()
-        andp.goto(SITE + "/"); andp.wait_for_selector(".install", timeout=8000)
-        expect(andp.locator(".install")).to_contain_text("Install app")
+        pwa.goto(SITE + "/index.html?source=pwa"); pwa.wait_for_timeout(1500)
+        expect(pwa.locator(".install-pill:visible")).to_have_count(0)
+        # Android Chrome: the button opens the browser's own install dialog (one tap)
+        and_ctx = phone_ctx(browser, "android", install_popup=True, android=True)
+        and_ctx.add_init_script("""addEventListener('DOMContentLoaded', () => setTimeout(() => {
+          const e = new Event('beforeinstallprompt', { cancelable: true });
+          e.prompt = async () => { window.__prompted = true; }; e.userChoice = Promise.resolve({ outcome: 'accepted' });
+          dispatchEvent(e); }, 300));""")
+        andp = and_ctx.new_page()
+        andp.goto(SITE + "/")
+        expect(andp.locator(".site-head .install-pill")).to_be_visible()
         shot(andp, "16-install-android", full=False)
+        andp.click(".site-head .install-pill")
+        andp.wait_for_function("window.__prompted === true")
+        andp.wait_for_selector(".toast:has-text('added to your home screen')")
+        expect(andp.locator(".install")).to_have_count(0)                      # no hint sheet: native dialog only
+        expect(andp.locator(".site-head .install-pill")).to_be_hidden()
+        # Android browser without the install event (e.g. Firefox): short guide
+        ff = phone_ctx(browser, "android-ff", install_popup=True, android=True, user_agent="Mozilla/5.0 (Android 14; Mobile; rv:130.0) Gecko/130.0 Firefox/130.0").new_page()
+        ff.goto(SITE + "/"); ff.click(".site-head .install-pill")
+        expect(ff.locator(".install")).to_contain_text("Install app")
+        expect(ff.locator(".install-arrow.tr")).to_be_visible()
+        # Facebook in-app browser on Android: open in Chrome
+        fb = phone_ctx(browser, "android-fb", install_popup=True, android=True, user_agent=AND_UA + " [FBAN/FB4A;FBAV/450.0.0.0;]").new_page()
+        fb.goto(SITE + "/"); fb.click(".site-head .install-pill")
+        expect(fb.locator(".install")).to_contain_text("Open XGo+ in your browser")
+        assert fb.locator(".install a:has-text('Open in Chrome')").get_attribute("href").startswith("intent://")
+        shot(fb, "16b-install-inapp", full=False)
         # manifest is valid + icons exist
         man = andp.evaluate("fetch('/manifest.webmanifest').then(r => r.json())")
         assert man["display"] == "standalone" and len(man["icons"]) == 3

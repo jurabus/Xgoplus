@@ -92,6 +92,8 @@ const ICONS = {
   phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
   mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
   share: 'M12 3v12M8 7l4-4 4 4M5 12v8h14v-8',
+  install: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
   grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-11v6m0-9h.01',
   tag: 'M3 12V3h9l9 9-9 9zM7.5 7.5h.01',
@@ -545,7 +547,7 @@ export async function shell(active, { requireRole, searchBar } = {}) {
     const acctLabel = ctx.role === 'admin' ? 'Admin' : loggedIn ? (ctx.profile?.first_name || S('nav_account')) : S('nav_signup');
     const searchToggle = h('button', { class: 'icon-btn head-search-toggle', type: 'button', 'aria-label': 'Search' }, icon('search'));
     row.append(h('nav', { class: 'mainnav', 'aria-label': 'Main' }, navEls), h('div', { class: 'spacer' }),
-      areaPill(), searchToggle,
+      areaPill(), searchToggle, installButton(),
       h('a', { class: 'login-pill', href: acctHref }, icon('user'), h('span', { text: acctLabel })),
       h('a', { class: 'icon-btn head-account', href: acctHref, 'aria-label': acctLabel }, icon('user')));
     if (searchBar !== false) {
@@ -562,7 +564,7 @@ export async function shell(active, { requireRole, searchBar } = {}) {
   const tab = h('nav', { class: 'tabbar', 'aria-label': 'Main' },
     items.map((i) => h('a', { href: i.href, class: i.key === active ? 'active' : '', 'aria-current': i.key === active ? 'page' : null }, icon(i.icon), h('span', { text: i.label }))));
   const foot = h('footer', { class: 'footer' },
-    h('div', { class: 'foot-share' }, h('button', { class: 'share-link', type: 'button', onclick: () => shareSheet() }, icon('share'), h('span', { text: S('share_link') }))),
+    h('div', { class: 'foot-share' }, installButton('share-link install-link'), h('button', { class: 'share-link', type: 'button', onclick: () => shareSheet() }, icon('share'), h('span', { text: S('share_link') }))),
     S('footer_text'), ' · ', h('a', { href: 'about.html', text: S('nav_about') }),
     moduleOn('referrals') ? [' · ', h('a', { href: 'earn.html', text: S('nav_earn') })] : null,
     S('contact_phone') ? [' · ', h('a', { href: `tel:${S('contact_phone').replace(/[^\d+]/g, '')}`, text: S('contact_phone') })] : null);
@@ -570,7 +572,6 @@ export async function shell(active, { requireRole, searchBar } = {}) {
   document.body.append(foot, tab);
   if (S('site_title')) document.title = document.title.replace('XGo+', S('site_title'));
   registerSW();
-  if (!isProvider) setTimeout(maybeInstallPrompt, 2500);
   return ctx;
 }
 
@@ -685,10 +686,15 @@ export function sheet(title, ...content) {
   return { close, el: back };
 }
 
-// ---------- installable app + "add to home screen" popup ----------
+// ---------- installable app: one "Install" button, best flow per platform ----------
+// Android (Chrome, Edge, Samsung Internet…): the browser's own install dialog, one tap.
+// iOS has no install API: we open the shortest guided path (arrow pointing at Safari's button).
 let deferredInstall = null;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; });
-addEventListener('appinstalled', () => { try { localStorage.setItem('xg-install-dismissed', String(Date.now() + 3650 * 864e5)); } catch { /* */ } });
+const INSTALLED_KEY = 'xg-installed';
+const installListeners = new Set();
+const notifyInstall = () => installListeners.forEach((f) => { try { f(); } catch { /* */ } });
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; notifyInstall(); });
+addEventListener('appinstalled', () => { deferredInstall = null; try { localStorage.setItem(INSTALLED_KEY, '1'); } catch { /* */ } notifyInstall(); });
 export function isStandalone() {
   try { if (new URLSearchParams(location.search).get('source') === 'pwa') sessionStorage.setItem('xg-pwa', '1'); } catch { /* */ }
   return window.matchMedia?.('(display-mode: standalone)').matches || window.matchMedia?.('(display-mode: fullscreen)').matches
@@ -700,36 +706,104 @@ export function platform() {
   if (/Android/i.test(ua)) return 'android';
   return 'other';
 }
+/** Which install path this browser needs. */
+export function installMode() {
+  const ua = navigator.userAgent || '';
+  const plat = platform();
+  if (isStandalone()) return 'installed';
+  if (/FBAN|FBAV|FB_IAB|Instagram|Line\/|Snapchat|musical_ly|BytedanceWebview|TikTok|Twitter/i.test(ua)) return plat === 'android' ? 'android-inapp' : plat === 'ios' ? 'ios-inapp' : 'none';
+  if (plat === 'android') {
+    if (deferredInstall) return 'native';
+    if (/; wv\)/.test(ua)) return 'android-inapp';
+    return 'android-manual';
+  }
+  if (plat === 'ios') {
+    const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    if (/CriOS|EdgiOS|FxiOS|OPiOS/.test(ua)) return 'ios-other';
+    if (ipad) return 'ios-ipad';
+    const v = Number((ua.match(/Version\/(\d+)/) || [])[1] || 0);
+    return v >= 26 ? 'ios26' : 'ios';
+  }
+  return deferredInstall ? 'native' : 'none';     // desktop Chrome/Edge can install too
+}
+async function alreadyInstalled() {
+  try { if (localStorage.getItem(INSTALLED_KEY) === '1' && platform() !== 'ios') return true; } catch { /* */ }
+  try { const apps = await navigator.getInstalledRelatedApps?.(); return !!apps?.length; } catch { return false; }
+}
 function registerSW() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
-export function maybeInstallPrompt(force = false) {
-  const plat = platform();
-  if (!force) {
-    if (isStandalone() || plat === 'other' || document.querySelector('.install-back')) return;
-    try { if (Number(localStorage.getItem('xg-install-dismissed') || 0) > Date.now()) return; } catch { return; }
+
+/** Header/footer "Install" button. Hidden when the app is already installed or this browser can't install. */
+export function installButton(cls = 'install-pill') {
+  const b = h('button', { class: cls, type: 'button', hidden: true, 'aria-label': S('install_title') }, icon('install'), h('span', { text: S('install_cta') }));
+  const refresh = async () => {
+    const m = installMode();
+    b.hidden = m === 'installed' || m === 'none' || (m !== 'native' && platform() === 'android' && await alreadyInstalled());
+  };
+  installListeners.add(refresh);
+  refresh();
+  b.addEventListener('click', () => startInstall());
+  return b;
+}
+
+export async function startInstall() {
+  const m = installMode();
+  if (m === 'native' && deferredInstall) {
+    const ev = deferredInstall;
+    try {
+      await ev.prompt();
+      const r = await ev.userChoice;
+      if (r?.outcome === 'accepted') { deferredInstall = null; try { localStorage.setItem(INSTALLED_KEY, '1'); } catch { /* */ } toast(S('install_added')); notifyInstall(); }
+    } catch { installGuide('android-manual'); }
+    return;
   }
-  const snooze = (days) => { try { localStorage.setItem('xg-install-dismissed', String(Date.now() + days * 864e5)); } catch { /* */ } };
-  const close = (days) => { snooze(days); back.remove(); };
-  const steps = String(S(plat === 'ios' ? 'install_ios_steps' : 'install_android_steps')).split('\n').filter(Boolean);
-  const list = h('ol', {}, steps.map((t, i) => h('li', {}, t, plat === 'ios' && i === 0 ? [' ', svgPath(ICONS.share, 'share-ic')] : null)));
-  const actions = h('div', { class: 'row' });
-  if (plat === 'android' && deferredInstall) {
-    actions.append(h('button', { class: 'btn light grow', type: 'button', text: S('install_later'), onclick: () => close(7) }),
-      h('button', { class: 'btn grow', type: 'button', text: S('install_button'), onclick: async () => {
-        try { deferredInstall.prompt(); const r = await deferredInstall.userChoice; close(r?.outcome === 'accepted' ? 3650 : 7); } catch { close(7); }
-      } }));
-  } else {
-    actions.append(h('button', { class: 'btn light grow', type: 'button', text: S('install_later'), onclick: () => close(7) }),
-      h('button', { class: 'btn grow', type: 'button', text: S('install_done'), onclick: () => close(30) }));
+  installGuide(m);
+}
+
+function installGuide(mode) {
+  document.querySelector('.install-back')?.remove();
+  document.querySelector('.install-arrow')?.remove();
+  const close = () => { back.remove(); arrow?.remove(); };
+  const share = svgPath(ICONS.share, 'share-ic'), dots = svgPath(ICONS.dots, 'share-ic');
+  const url = `${location.origin}/`;
+  let steps = [], extra = null, arrowPos = null;
+  const lines = (k) => String(S(k)).split('\n').filter(Boolean);
+  if (mode === 'ios26') { steps = lines('install_ios26_steps'); arrowPos = 'br'; }
+  else if (mode === 'ios') { steps = lines('install_ios_steps'); arrowPos = 'bc'; }
+  else if (mode === 'ios-ipad' || mode === 'ios-other') { steps = lines(mode === 'ios-other' ? 'install_ios_chrome_steps' : 'install_ios_steps'); arrowPos = 'tr'; }
+  else if (mode === 'android-manual') { steps = lines('install_android_steps'); arrowPos = 'tr'; }
+  else if (mode === 'ios-inapp' || mode === 'android-inapp') {
+    steps = lines(mode === 'ios-inapp' ? 'install_inapp_ios_steps' : 'install_inapp_android_steps');
+    const copy = h('button', { class: 'btn light grow', type: 'button', text: S('install_copy_link') });
+    copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); toast(S('pay_copied')); } catch { toast(url); } });
+    extra = h('div', { class: 'row' }, copy, mode === 'android-inapp'
+      ? (() => {   // intent:// is built from our own host only, so set it directly (h() only allows web URLs)
+        const a = h('a', { class: 'btn grow', text: S('install_open_chrome') });
+        a.setAttribute('href', `intent://${location.host}/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end`);
+        return a;
+      })()
+      : null);
   }
-  const back = h('div', { class: 'install-back', onclick: (e) => { if (e.target === back) close(7); } },
+  const icFor = (i) => {
+    if (mode === 'ios26') return i === 0 ? dots : i === 1 ? share : null;
+    if (mode === 'ios' || mode === 'ios-ipad' || mode === 'ios-other') return i === 0 ? share : null;
+    if (mode === 'android-manual') return i === 0 ? h('b', { text: '⋮' }) : null;
+    return null;
+  };
+  const list = h('ol', {}, steps.map((t, i) => { const ic = icFor(i); return h('li', {}, t, ic ? [' ', ic] : null); }));
+  const back = h('div', { class: `install-back ${arrowPos === 'bc' || arrowPos === 'br' ? 'at-top' : ''}`, onclick: (e) => { if (e.target === back) close(); } },
     h('div', { class: 'install', role: 'dialog', 'aria-modal': 'true', 'aria-label': S('install_title') },
       h('div', { class: 'install-head' }, h('img', { src: '/img/icon-192.png', alt: '' }),
-        h('div', {}, h('h2', { text: S('install_title') }), h('div', { class: 'small muted', text: S('install_text') }))),
-      plat === 'android' && deferredInstall ? null : list, actions));
+        h('div', {}, h('h2', { text: S(mode.includes('inapp') ? 'install_inapp_title' : 'install_title') }), h('div', { class: 'small muted', text: S(mode.includes('inapp') ? 'install_inapp_text' : 'install_text') }))),
+      list, extra,
+      h('div', { class: 'row' }, h('button', { class: 'btn light grow', type: 'button', text: S('install_done'), onclick: close }))));
+  const arrow = arrowPos ? h('div', { class: `install-arrow ${arrowPos}`, 'aria-hidden': 'true' }, svgPath('M12 4v15M6 13l6 6 6-6', 'arrow-ic')) : null;
   document.body.append(back);
+  if (arrow) document.body.append(arrow);
 }
+/** @deprecated kept for old callers: opens the guide/native dialog on demand only. */
+export function maybeInstallPrompt(force = false) { if (force) startInstall(); }
 
 // Idle auto-logout (admin)
 export function idleLogout(minutes, to) {
